@@ -134,11 +134,13 @@ jobs:
           ]
           et=ZoneInfo("America/New_York")
           rows=[]
-          for kind,url in pages:
-            response=requests.get(url,timeout=45,headers={"User-Agent":"OptiTrade-XAUUSD-Research/1.0"})
-            response.raise_for_status()
-            soup=BeautifulSoup(response.text,"html.parser")
-            for tr in soup.find_all("tr"):
+          for year in range(start.year,end.year+1):
+            for kind,base_url in pages:
+              url=f"{base_url}?year={year}"
+              response=requests.get(url,timeout=45,headers={"User-Agent":"OptiTrade-XAUUSD-Research/1.0"})
+              response.raise_for_status()
+              soup=BeautifulSoup(response.text,"html.parser")
+              for tr in soup.find_all("tr"):
               cells=[c.get_text(" ",strip=True) for c in tr.find_all(["td","th"])]
               if len(cells)<2: continue
               joined=" | ".join(cells)
