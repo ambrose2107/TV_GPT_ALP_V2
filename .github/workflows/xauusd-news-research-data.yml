@@ -118,7 +118,7 @@ jobs:
             printf '%s\n' "$EVENT_WINDOWS" > /tmp/event-windows.txt
             echo "Using manually supplied UTC event windows."
           else
-            python -m pip install --quiet beautifulsoup4
+            python -m pip install --quiet beautifulsoup4 requests
             python - <<'PY'
           import re, requests, csv
           from bs4 import BeautifulSoup
