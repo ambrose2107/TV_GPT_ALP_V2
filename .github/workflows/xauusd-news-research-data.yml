@@ -96,7 +96,7 @@ jobs:
                   -t "$timeframe" -p "$side" -f csv -v \
                   --batch-size 2 --batch-pause 2000 \
                   --retries 5 --rate-limit-retries 5 \
-                  --retry-pause 3000 --cache \
+                  --cache \
                   --cache-path "xauusd-research-data/.cache" \
                   --directory "$target"
               done
@@ -144,7 +144,7 @@ jobs:
                 cells=[c.get_text(" ",strip=True) for c in tr.find_all(["td","th"])]
                 if len(cells)<2: continue
                 joined=" | ".join(cells)
-                date_match=re.search(r"([A-Za-z]{3,9})\\.?\\s+(\\d{1,2}),?\\s+(20\\d{2})",joined)
+                date_match=re.search(r"([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(20\d{2})",joined)
                 if not date_match: continue
                 try:
                   release_date=datetime.strptime(
