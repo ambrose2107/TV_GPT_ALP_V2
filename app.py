@@ -6,6 +6,7 @@ from flask import Flask
 from core.database import init_db
 from core.logger import get_logger
 from webhook.routes import webhook_bp
+from research.xauusd_news_research_routes import news_research_bp
 from dashboard.routes import dashboard_bp
 from mirrorfish.routes import mirrorfish_bp
 from core.analytics_routes import analytics_bp
@@ -32,6 +33,8 @@ def create_app():
     app.register_blueprint(backtest_bp)
     app.register_blueprint(xauusd_v3_bp)
     app.register_blueprint(xauusd_fib_mtf_bp)
+    app.register_blueprint(news_research_bp)
+
     init_scheduler()
     logger.info("OptiTrade AI v8 app created.")
     return app
