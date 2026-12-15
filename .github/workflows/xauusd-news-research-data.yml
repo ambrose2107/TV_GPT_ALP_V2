@@ -1,0 +1,228 @@
+name: XAUUSD News Strategy Research Data
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Start date for historical M1/M5 bars (UTC, inclusive; default focuses on recent history)"
+        required: true
+        default: "2024-01-01"
+        type: string
+      end_date:
+        description: "End date for historical M1/M5 bars (UTC, exclusive)"
+        required: true
+        default: "2026-12-15"
+        type: string
+      include_event_resolution:
+        description: "Also download S1 and raw tick data for the event windows below"
+        required: true
+        default: true
+        type: boolean
+      event_windows_utc:
+        description: "One UTC interval per line: START,END (ISO timestamps ending in Z). Example: 2026-12-15T13:00:00Z,2026-12-15T14:30:00Z"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xauusd-news-research-data
+  cancel-in-progress: false
+
+jobs:
+  download:
+    name: Download and validate XAUUSD research data
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout selected research branch
+        uses: actions/checkout@v4
+        with:
+          ref: GPTver_confluence_v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Prepare output folders
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p xauusd-research-data/{bars/M1,bars/M5,event/S1,event/tick,metadata,.cache}
+          {
+            echo "Instrument: XAUUSD"
+            echo "Provider: Dukascopy via dukascopy-node"
+            echo "Timezone: UTC"
+            echo "Bar start (inclusive): ${{ inputs.start_date }}"
+            echo "Bar end (exclusive): ${{ inputs.end_date }}"
+            echo "Generated: $(date -u +%FT%TZ)"
+            echo "Branch: GPTver_confluence_v4"
+            echo "Event windows are user-supplied UTC intervals; no release times are inferred."
+          } > xauusd-research-data/metadata/README.txt
+
+      - name: Download recent M1 and M5 history, BID and ASK
+        shell: bash
+        env:
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+        run: |
+          set -euo pipefail
+          date -u -d "$START_DATE" >/dev/null
+          date -u -d "$END_DATE" >/dev/null
+          if [[ "$START_DATE" >= "$END_DATE" ]]; then
+            echo "start_date must be earlier than end_date" >&2
+            exit 1
+          fi
+
+          cursor=$(date -u -d "$START_DATE" +%Y-%m-01)
+          while [[ "$cursor" < "$END_DATE" ]]; do
+            next_month=$(date -u -d "$cursor +1 month" +%Y-%m-%d)
+            chunk_from="$cursor"
+            chunk_to="$next_month"
+            if [[ "$chunk_from" < "$START_DATE" ]]; then chunk_from="$START_DATE"; fi
+            if [[ "$chunk_to" > "$END_DATE" ]]; then chunk_to="$END_DATE"; fi
+
+            echo "::group::XAUUSD bars $chunk_from to $chunk_to UTC"
+            for timeframe in m1 m5; do
+              for side in bid ask; do
+                case "$timeframe" in
+                  m1) target="xauusd-research-data/bars/M1" ;;
+                  m5) target="xauusd-research-data/bars/M5" ;;
+                esac
+                npx --yes dukascopy-node@latest \
+                  -i xauusd -from "$chunk_from" -to "$chunk_to" \
+                  -t "$timeframe" -p "$side" -f csv -v \
+                  --batch-size 2 --batch-pause 2000 \
+                  --retries 5 --rate-limit-retries 5 \
+                  --retry-pause 3000 --cache \
+                  --cache-path "xauusd-research-data/.cache" \
+                  --directory "$target"
+              done
+            done
+            echo "::endgroup::"
+            cursor="$next_month"
+          done
+
+      - name: Download S1 candles and raw ticks for supplied event windows
+        if: ${{ inputs.include_event_resolution }}
+        shell: bash
+        env:
+          EVENT_WINDOWS: ${{ inputs.event_windows_utc }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${EVENT_WINDOWS//[[:space:]]/}" ]]; then
+            echo "include_event_resolution is enabled, but event_windows_utc is empty."
+            echo "Enter one UTC START,END interval per line, for example:"
+            echo "2026-12-15T13:00:00Z,2026-12-15T14:30:00Z"
+            exit 1
+          fi
+
+          index=0
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            line="${line%$'\r'}"
+            [[ -z "${line//[[:space:]]/}" ]] && continue
+            if [[ "$line" != *,* ]]; then
+              echo "Invalid event window: $line (expected START,END)" >&2
+              exit 1
+            fi
+            start_ts="${line%%,*}"
+            end_ts="${line#*,}"
+            if [[ "$start_ts" != *Z || "$end_ts" != *Z ]]; then
+              echo "Event timestamps must be explicit UTC ISO timestamps ending in Z: $line" >&2
+              exit 1
+            fi
+            start_epoch=$(date -u -d "$start_ts" +%s)
+            end_epoch=$(date -u -d "$end_ts" +%s)
+            duration=$((end_epoch-start_epoch))
+            if (( duration <= 0 || duration > 21600 )); then
+              echo "Each event window must be >0 and no longer than 6 hours: $line" >&2
+              exit 1
+            fi
+
+            index=$((index+1))
+            tag=$(printf "event-%02d" "$index")
+            echo "::group::XAUUSD high-resolution window $tag ($start_ts to $end_ts)"
+            npx --yes dukascopy-node@latest \
+              -i xauusd -from "$start_ts" -to "$end_ts" \
+              -t s1 -p bid -f csv -v \
+              --batch-size 2 --batch-pause 2000 --retries 5 \
+              --rate-limit-retries 5 --retry-pause 3000 --cache \
+              --cache-path "xauusd-research-data/.cache" \
+              --directory xauusd-research-data/event/S1 \
+              --file-name "xauusd-s1-bid-$tag"
+            npx --yes dukascopy-node@latest \
+              -i xauusd -from "$start_ts" -to "$end_ts" \
+              -t s1 -p ask -f csv -v \
+              --batch-size 2 --batch-pause 2000 --retries 5 \
+              --rate-limit-retries 5 --retry-pause 3000 --cache \
+              --cache-path "xauusd-research-data/.cache" \
+              --directory xauusd-research-data/event/S1 \
+              --file-name "xauusd-s1-ask-$tag"
+            # Raw ticks already contain BOTH askPrice and bidPrice in every row.
+            npx --yes dukascopy-node@latest \
+              -i xauusd -from "$start_ts" -to "$end_ts" \
+              -t tick -f csv -v \
+              --batch-size 1 --batch-pause 2500 --retries 5 \
+              --rate-limit-retries 5 --retry-pause 5000 --cache \
+              --cache-path "xauusd-research-data/.cache" \
+              --directory xauusd-research-data/event/tick \
+              --file-name "xauusd-tick-$tag"
+            echo "::endgroup::"
+          done <<< "$EVENT_WINDOWS"
+
+          if (( index == 0 )); then
+            echo "No valid event windows were supplied." >&2
+            exit 1
+          fi
+
+      - name: Validate files and create checksum manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          find xauusd-research-data -type f -name '*.csv' -size +0c | sort > /tmp/csv-files.txt
+          if [[ ! -s /tmp/csv-files.txt ]]; then
+            echo "No CSV data files were downloaded." >&2
+            exit 1
+          fi
+
+          echo "CSV files: $(wc -l < /tmp/csv-files.txt)"
+          while IFS= read -r file; do
+            header=$(head -n 1 "$file")
+            case "$file" in
+              */event/tick/*)
+                [[ "$header" == "timestamp,askPrice,bidPrice,askVolume,bidVolume" ]] || {
+                  echo "Unexpected tick CSV header in $file: $header" >&2; exit 1;
+                }
+                ;;
+              *)
+                [[ "$header" == "timestamp,open,high,low,close,volume" ]] || {
+                  echo "Unexpected candle CSV header in $file: $header" >&2; exit 1;
+                }
+                ;;
+            esac
+            rows=$(($(wc -l < "$file")-1))
+            if (( rows < 1 )); then echo "No data rows in $file" >&2; exit 1; fi
+            printf "%s,%s\n" "$rows" "$file" >> xauusd-research-data/metadata/row_counts.csv
+          done < /tmp/csv-files.txt
+
+          sha256sum $(cat /tmp/csv-files.txt) > xauusd-research-data/metadata/SHA256SUMS.txt
+          {
+            echo "Validation: PASS"
+            echo "CSV files: $(wc -l < /tmp/csv-files.txt)"
+            echo "Total data rows: $(awk -F, '{s+=$1} END {print s+0}' xauusd-research-data/metadata/row_counts.csv)"
+            echo "Completed: $(date -u +%FT%TZ)"
+            echo "Raw tick files contain both Bid and Ask prices."
+            echo "S1 files are one-second OHLC candles, not individual ticks."
+          } >> xauusd-research-data/metadata/README.txt
+
+      - name: Upload research dataset as downloadable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-news-research-${{ github.run_number }}
+          path: xauusd-research-data/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 6
