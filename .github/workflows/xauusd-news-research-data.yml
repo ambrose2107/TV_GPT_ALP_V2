@@ -160,7 +160,7 @@ jobs:
               # The three BLS Principal Federal Economic Indicators are scheduled at 08:30 ET.
               release_et=datetime.combine(release_date,time(8,30),tzinfo=et)
               begin=(release_et-timedelta(minutes=30)).astimezone(timezone.utc)
-              finish=(release_et+timedelta(minutes=30)).astimezone(timezone.utc)
+              finish=(release_et+timedelta(hours=4)).astimezone(timezone.utc)
               rows.append((release_date.isoformat(),kind,release_et.isoformat(),
                            begin.strftime("%Y-%m-%dT%H:%M:%SZ"),
                            finish.strftime("%Y-%m-%dT%H:%M:%SZ")))
@@ -170,7 +170,7 @@ jobs:
           out=Path("xauusd-research-data/metadata")
           out.mkdir(parents=True,exist_ok=True)
           with (out/"bls_release_calendar.csv").open("w",newline="") as f:
-            w=csv.writer(f); w.writerow(["release_date_et","event","release_time_et","window_start_utc","window_end_utc"]); w.writerows(rows)
+            w=csv.writer(f); w.writerow(["event_id","release_date_et","event","release_time_et","window_start_utc","window_end_utc"]); w.writerows((f"event-{i:03d}",)+r for i,r in enumerate(rows,1))
           with open("/tmp/event-windows.txt","w") as f:
             for row in rows: f.write(row[3]+","+row[4]+"\n")
           print(f"Found {len(rows)} BLS NFP/CPI/PPI release windows.")
@@ -192,7 +192,7 @@ jobs:
             start_epoch=$(date -u -d "$start_ts" +%s)
             end_epoch=$(date -u -d "$end_ts" +%s)
             duration=$((end_epoch-start_epoch))
-            if (( duration <= 0 || duration > 7200 )); then
+            if (( duration <= 0 || duration > 18000 )); then
               echo "Invalid event window: $start_ts,$end_ts" >&2
               exit 1
             fi
