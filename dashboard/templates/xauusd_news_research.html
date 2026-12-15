@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OptiTrade · XAUUSD News Research</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--blue:#58a6ff;--green:#3fb950;--red:#f85149}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:14px 18px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:var(--blue);text-decoration:none}.wrap{max-width:1100px;margin:auto;padding:16px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}
+h1{font-size:19px;margin:0}h2{font-size:15px;margin:0 0 12px}.muted{color:var(--muted);font-size:12px;line-height:1.5}
+.controls{display:flex;gap:12px;align-items:end;flex-wrap:wrap}label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:12px}
+input{background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:10px;font:inherit}
+button{background:#238636;color:white;border:0;border-radius:6px;padding:10px 14px;font-weight:650;cursor:pointer}button.secondary{background:#30363d}button:disabled{opacity:.5;cursor:wait}
+#message{margin-top:12px;white-space:pre-wrap;font-size:13px}.good{color:var(--green)}.bad{color:var(--red)}
+.run{padding:12px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.run:last-child{border:0}
+@media(max-width:600px){.wrap{padding:9px}.panel{padding:12px}.controls>*{width:100%}input,button{width:100%}}
+</style></head><body>
+<header><h1>📰 XAUUSD News Research</h1><nav><a href="/">Dashboard</a>　<a href="/xauusd-strategy-lab-v1">Strategy Lab</a>　<a href="/logout">Logout</a></nav></header>
+<main class="wrap">
+<section class="panel">
+<h2>1. Collect historical market data</h2>
+<p class="muted">Launch the existing GitHub Actions workflow on GPTver_confluence_v4. It downloads BID/ASK M1 and M5 bars and, when enabled, S1 candles plus raw BID/ASK ticks around official BLS NFP, CPI and PPI releases. Raw market data remains in the Actions artifact for 30 days; only research metadata is committed permanently.</p>
+<div class="controls">
+<label>Start date (UTC)<input id="start" type="date" value="2025-01-01"></label>
+<label>End date (UTC, exclusive)<input id="end" type="date" value="2026-12-16"></label>
+<label style="flex-direction:row;align-items:center;padding-bottom:10px"><input id="ticks" type="checkbox" checked style="width:auto"> Include event S1 + tick data</label>
+<button id="launch" onclick="launchWorkflow()">▶ Run data workflow</button><button class="secondary" onclick="loadStatus()">↻ Refresh status</button>
+</div><div id="message" class="muted">Ready. Nothing runs until you press Run.</div>
+</section>
+<section class="panel"><h2>2. Recent workflow runs</h2><div id="runs" class="muted">Loading…</div></section>
+<section class="panel">
+<h2>3. Strategy validation</h2>
+<p class="muted">The data collection control is separate from strategy execution. The news-breakout engine still needs to consume the downloaded tick/BID/ASK artifact and apply the entry offsets, one-side cancellation, pending expiry, spread-aware fills, stop/target sequencing and broker cost assumptions. This page does not report strategy performance until that engine is connected and tested.</p>
+</section>
+<section class="panel"><h2>One-time Render setup</h2>
+<p class="muted">Add <code>GITHUB_ACTIONS_TOKEN</code> to the Render web service environment. It must be a GitHub token with Actions read/write permission for this repository. It stays on the server and is never exposed to the browser. Do not paste it into this page or commit it.</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,options={}){const r=await fetch(path,{credentials:'same-origin',cache:'no-store',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw Error(d.error||('HTTP '+r.status));return d}
+function say(msg,cls='muted'){$('message').className=cls;$('message').textContent=msg}
+function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function launchWorkflow(){const btn=$('launch');btn.disabled=true;say('Sending workflow request to GitHub…');try{const d=await api('/api/xauusd-news-research/dispatch',{method:'POST',body:JSON.stringify({start_date:$('start').value,end_date:$('end').value,include_event_resolution:$('ticks').checked})});say(d.message+'\nBranch: '+d.branch+'\nRange: '+d.start_date+' to '+d.end_date_exclusive+' (exclusive end). Refresh status in a few seconds.','good');await loadStatus()}catch(e){say(e.message,'bad')}finally{btn.disabled=false}}
+async function loadStatus(){$('runs').textContent='Loading GitHub Actions runs…';try{const d=await api('/api/xauusd-news-research/status');const runs=d.runs||[];if(!runs.length){$('runs').textContent='No workflow runs found on '+d.branch+'.';return}$('runs').innerHTML=runs.map(x=>'<div class="run"><div><b>#'+x.id+'</b> · '+esc(x.display_title||'XAUUSD News Research')+'<div class="muted">'+esc(x.created_at||'')+' · '+esc(x.status||'')+(x.conclusion?' / '+esc(x.conclusion):'')+'</div></div><a target="_blank" rel="noopener" href="'+esc(x.html_url||'#')+'">Open GitHub run ↗</a></div>').join('')}catch(e){$('runs').textContent=e.message}}
+loadStatus();
+</script></body></html>
