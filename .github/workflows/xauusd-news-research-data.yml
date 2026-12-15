@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           date -u -d "$START_DATE" >/dev/null
           date -u -d "$END_DATE" >/dev/null
-          if [[ "$START_DATE" >= "$END_DATE" ]]; then
+          if [[ ! "$START_DATE" < "$END_DATE" ]]; then
             echo "start_date must be earlier than end_date" >&2
             exit 1
           fi
