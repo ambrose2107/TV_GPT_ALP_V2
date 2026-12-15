@@ -229,7 +229,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find xauusd-research-data -type f -name '*.csv' -size +0c | sort > /tmp/csv-files.txt
+          find xauusd-research-data/bars xauusd-research-data/event -type f -name '*.csv' -size +0c | sort > /tmp/csv-files.txt
           if [[ ! -s /tmp/csv-files.txt ]]; then
             echo "No CSV data files were downloaded." >&2
             exit 1
