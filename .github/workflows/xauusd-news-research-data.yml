@@ -24,7 +24,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: xauusd-news-research-data
@@ -59,7 +59,7 @@ jobs:
             echo "Bar end (exclusive): ${{ inputs.end_date }}"
             echo "Generated: $(date -u +%FT%TZ)"
             echo "Branch: GPTver_confluence_v4"
-            echo "Event windows are user-supplied UTC intervals; no release times are inferred."
+            echo "Event windows are discovered from official BLS schedules unless manually overridden."
           } > xauusd-research-data/metadata/README.txt
 
       - name: Download recent M1 and M5 history, BID and ASK
@@ -183,6 +183,21 @@ jobs:
           echo "windows_count=$(grep -c ',' /tmp/event-windows.txt || true)" >> "$GITHUB_OUTPUT"
           cat /tmp/event-windows.txt
 
+      - name: Save event-window index
+        if: ${{ inputs.include_event_resolution }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "event_id,window_start_utc,window_end_utc"
+            index=0
+            while IFS=, read -r start_ts end_ts; do
+              [[ -z "${start_ts:-}" ]] && continue
+              index=$((index+1))
+              printf "event-%03d,%s,%s\\n" "$index" "$start_ts" "$end_ts"
+            done < /tmp/event-windows.txt
+          } > xauusd-research-data/metadata/event_windows_utc.csv
+
       - name: Download S1 candles and raw ticks around NFP, CPI and PPI
         if: ${{ inputs.include_event_resolution }}
         shell: bash
@@ -266,6 +281,37 @@ jobs:
             echo "Raw tick files contain both Bid and Ask prices."
             echo "S1 files are one-second OHLC candles, not individual ticks."
           } >> xauusd-research-data/metadata/README.txt
+
+      - name: Commit research metadata to repository
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          dest="research/xauusd-news/runs/${stamp}-run-${RUN_ID}"
+          mkdir -p "$dest"
+          cp -a xauusd-research-data/metadata "$dest/"
+          cat > "$dest/README.md" <<EOF
+          # XAUUSD news research run ${RUN_ID}
+
+          - Data range for M1/M5 bars (UTC): ${START_DATE} inclusive to ${END_DATE} exclusive
+          - Created: $(date -u +%FT%TZ)
+          - Event-window source: official BLS calendar, unless a manual UTC override was supplied
+          - Validation: passed before this snapshot was committed
+
+          This folder stores research metadata, event windows, row counts and checksums.
+          Raw Dukascopy market-data files are intentionally not committed to this public repository.
+          The raw download remains available as the GitHub Actions artifact for its configured retention period.
+          EOF
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$dest"
+          git commit -m "Save XAUUSD news research metadata run ${RUN_ID}"
+          git push origin HEAD:GPTver_confluence_v4
 
       - name: Upload research dataset as downloadable artifact
         uses: actions/upload-artifact@v4
