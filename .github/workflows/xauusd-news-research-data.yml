@@ -163,6 +163,8 @@ jobs:
                 release_et=datetime.combine(release_date,time(8,30),tzinfo=et)
                 begin=(release_et-timedelta(minutes=30)).astimezone(timezone.utc)
                 finish=(release_et+timedelta(hours=4)).astimezone(timezone.utc)
+                # Exclude releases whose full high-resolution window has not finished yet.
+                if finish > datetime.now(timezone.utc): continue
                 rows.append((release_date.isoformat(),kind,release_et.isoformat(),
                              begin.strftime("%Y-%m-%dT%H:%M:%SZ"),
                              finish.strftime("%Y-%m-%dT%H:%M:%SZ")))
