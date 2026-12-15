@@ -33,6 +33,7 @@ from research.strategy_chart_routes import strategy_chart_bp
 from research.xauusd_v3_routes import xauusd_v3_bp
 from research.xauusd_sdb_routes import xauusd_sdb_bp
 from webhook.routes import webhook_bp
+from research.xauusd_news_research_routes import news_research_bp
 
 
 logger = get_logger(__name__)
@@ -73,6 +74,7 @@ def create_app():
     app.register_blueprint(xauusd_quad_rsi_v1_bp)
     app.register_blueprint(xauusd_triple_rsi_v1_bp)
     app.register_blueprint(strategy_chart_bp)
+    app.register_blueprint(news_research_bp)
 
     init_scheduler()
     logger.info("OptiTrade AI v8 app created.")
